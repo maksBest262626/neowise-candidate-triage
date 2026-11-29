@@ -41,6 +41,24 @@ test("invalid JSON and missing, non-string or blank text", async () => {
   }
 });
 
+test("rejects a streamed body over 64 KiB and accepts the next request", async () => {
+  async function* largeBody() {
+    yield '{"text":"';
+    yield "я".repeat(32 * 1024);
+    yield '"}';
+  }
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: largeBody(),
+    duplex: "half",
+  });
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), { status: "payload_too_large" });
+  assert.equal((await post('{"text":"Доставка"}', 200)).status, "ready");
+});
+
 for (const [text, topic] of [["Доставка", "delivery"], ["Цена", "pricing"], ["Привет", "other"]]) {
   test(text, async () => {
     const data = await post(JSON.stringify({ text }), 200);

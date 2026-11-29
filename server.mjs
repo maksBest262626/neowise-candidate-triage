@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { classify } from "./mock-ai.mjs";
 
+const MAX_BODY_BYTES = 64 * 1024;
 const html = await readFile(new URL("./index.html", import.meta.url));
 
 function json(response, status, body) {
@@ -23,7 +24,16 @@ async function handleTriage(request, response) {
   }
 
   const chunks = [];
-  for await (const chunk of request) chunks.push(chunk);
+  let size = 0;
+  // Keep the socket open long enough to send the 413 before closing it.
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      response.setHeader("Connection", "close");
+      return finish(413, { status: "payload_too_large" }, "body_limit");
+    }
+    chunks.push(chunk);
+  }
   let input;
   try {
     input = JSON.parse(Buffer.concat(chunks).toString("utf8"));

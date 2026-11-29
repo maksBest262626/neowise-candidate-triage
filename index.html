@@ -54,6 +54,8 @@
           result.textContent = `Тема: ${topics[data.topic]}\n\nЧерновик ответа:\n${data.draft}`;
         } else if (reply.status === 400 && data.status === "invalid_input") {
           result.textContent = "Введите текст заявки.";
+        } else if (reply.status === 413 && data.status === "payload_too_large") {
+          result.textContent = "Заявка слишком длинная. Сократите текст и попробуйте снова.";
         } else {
           result.textContent = manualMessage;
         }
