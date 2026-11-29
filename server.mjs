@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { classify } from "./mock-ai.mjs";
@@ -10,29 +11,46 @@ function json(response, status, body) {
 }
 
 async function handleTriage(request, response) {
+  const started = performance.now();
+  const requestId = randomUUID();
+  response.setHeader("X-Request-Id", requestId);
+  function finish(code, body, reason) {
+    console.info(JSON.stringify({
+      event: "triage", requestId, status: body.status, reason,
+      durationMs: Math.round(performance.now() - started),
+    }));
+    return json(response, code, body);
+  }
+
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   let input;
   try {
     input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
-    return json(response, 400, { status: "invalid_input" });
+    return finish(400, { status: "invalid_input" }, "invalid_json");
   }
   if (typeof input?.text !== "string" || !input.text.trim()) {
-    return json(response, 400, { status: "invalid_input" });
+    return finish(400, { status: "invalid_input" }, "invalid_text");
   }
 
   const manual = { status: "manual_review", topic: null, draft: null };
+  const signal = AbortSignal.timeout(300);
+  let raw;
   try {
-    const raw = await classify(input.text.trim(), { signal: AbortSignal.timeout(300) });
+    raw = await classify(input.text.trim(), { signal });
+  } catch {
+    return finish(200, manual, signal.aborted ? "timeout" : "provider_error");
+  }
+  try {
     const { topic, draft } = JSON.parse(raw);
     if (!["delivery", "pricing", "other"].includes(topic) ||
         typeof draft !== "string" || !draft.trim()) {
-      return json(response, 200, manual);
+      return finish(200, manual, "invalid_model_fields");
     }
-    return json(response, 200, { status: "ready", topic, draft: draft.trim() });
+    return finish(200, { status: "ready", topic, draft: draft.trim() });
   } catch {
-    return json(response, 200, manual);
+    return finish(200, manual, "invalid_model_output");
   }
 }
 
